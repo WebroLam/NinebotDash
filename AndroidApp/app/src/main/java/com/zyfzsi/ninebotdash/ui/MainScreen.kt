@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
@@ -144,7 +145,8 @@ import java.util.Locale
 
 private enum class MainPrimaryTab(val label: String, val icon: ImageVector) {
     DASHBOARD("仪表", Icons.Default.Speed),
-    THEMES("主题", Icons.Default.Palette)
+    THEMES("主题", Icons.Default.Palette),
+    NAVIGATE("投屏导航", Icons.Default.NearMe)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -179,7 +181,7 @@ fun MainScreen(
     var confirmResetTrip by remember { mutableStateOf(false) }
     val isZeeho = state.dashboardModel.brand == DashboardBrand.ZEEHO
 
-    BackHandler(enabled = primaryTab == MainPrimaryTab.THEMES) {
+    BackHandler(enabled = primaryTab != MainPrimaryTab.DASHBOARD) {
         primaryTab = MainPrimaryTab.DASHBOARD
     }
 
@@ -197,7 +199,7 @@ fun MainScreen(
             showBleSettings = false
             showControllerSettings = false
             showBatterySettings = false
-            showNavigationSheet = true
+            primaryTab = MainPrimaryTab.NAVIGATE
         }
     }
 
@@ -220,7 +222,9 @@ fun MainScreen(
     val onOpenNavigation: () -> Unit = {
         onRequestLocationPermissions()
         runtime.clearNavigationMessages()
-        showNavigationSheet = true
+        // 全屏手机仪表里点「导航」时先退出全屏，否则全屏画布会盖住刚切到的导航 Tab。
+        if (state.isPhoneDashboardActive) runtime.setPhoneDashboardActive(false)
+        primaryTab = MainPrimaryTab.NAVIGATE
     }
 
     val onOpenPhoneFullScreen: () -> Unit = {
@@ -245,7 +249,18 @@ fun MainScreen(
             }
         }
     ) { padding ->
-        if (primaryTab == MainPrimaryTab.THEMES) {
+        if (primaryTab == MainPrimaryTab.NAVIGATE) {
+            NavigationTabPage(
+                state = state,
+                runtime = runtime,
+                onRequestLocationPermissions = onRequestLocationPermissions,
+                onOpenThemesTab = { primaryTab = MainPrimaryTab.THEMES },
+                onOpenUrl = onOpenUrl,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            )
+        } else if (primaryTab == MainPrimaryTab.THEMES) {
             ThemeGalleryPage(
                 runtime = runtime,
                 activeSelection = state.activeThemeSelection,
@@ -576,7 +591,7 @@ fun MainScreen(
                 showSettings = false
                 onRequestLocationPermissions()
                 runtime.clearNavigationMessages()
-                showNavigationSheet = true
+                primaryTab = MainPrimaryTab.NAVIGATE
             },
             onOpenWallpaperSettings = {
                 showSettings = false

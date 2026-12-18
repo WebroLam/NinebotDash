@@ -319,300 +319,17 @@ fun NavigationSheet(
                 }
             }
 
-            // Multi-route comparison & selection card (up to 3 options)
-            if (state.isImportingExternalRoute) {
-                DashCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
-                        Spacer(Modifier.width(10.dp))
-                        Text("正在解析外部路线链接并提取途经点…", color = DashColors.TextSecondary, fontSize = 12.5.sp)
-                    }
-                }
-            }
+            NavRouteOptionsSection(
+                state = state,
+                onDismiss = onDismiss,
+                onTravelModeChange = onTravelModeChange,
+                onClearCandidateRoutes = onClearCandidateRoutes,
+                onRemoveCandidateWaypoint = onRemoveCandidateWaypoint,
+                onIncludeImportedOriginAsWaypoint = onIncludeImportedOriginAsWaypoint,
+                onSelectCandidateRoute = onSelectCandidateRoute,
+                onConfirmCandidateRoute = onConfirmCandidateRoute
+            )
 
-            state.navCandidateDestination?.let { dest ->
-                DashCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            if (state.navCandidateRoutes.size > 1) {
-                                "选择路线方案（共 ${state.navCandidateRoutes.size} 条）"
-                            } else {
-                                "路线方案确认"
-                            },
-                            color = DashColors.Cyan,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onClearCandidateRoutes) {
-                            Text("重新选点", color = DashColors.TextSecondary, fontSize = 12.sp)
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Flag, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(dest.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(dest.subtitle, color = DashColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Pill(state.navTravelMode.shortLabel, DashColors.Cyan)
-                    }
-
-                    state.navCandidateSourceLabel?.let { src ->
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.Link, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (state.navCandidateWaypoints.isEmpty()) "来源：$src"
-                                else "来源：$src · 含 ${state.navCandidateWaypoints.size} 个途经点",
-                                color = DashColors.Cyan,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            val suggested = state.navCandidateSuggestedMode
-                            if (suggested != null && suggested != state.navTravelMode) {
-                                TextButton(onClick = { onTravelModeChange(suggested) }) {
-                                    Text("切至${suggested.shortLabel}", color = DashColors.Cyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    if (state.navCandidateUsedImportedOriginAsFallback && state.navCandidateImportedOrigin != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "暂未获取实时定位，当前按分享起点「${state.navCandidateImportedOrigin.name}」预览路线；出发获取定位后将自动纠偏。",
-                            color = DashColors.Amber,
-                            fontSize = 11.5.sp
-                        )
-                    }
-
-                    if (state.canOfferIncludeImportedOriginAsWaypoint && state.navCandidateImportedOrigin != null) {
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = onIncludeImportedOriginAsWaypoint,
-                            enabled = !state.isLoadingCandidateRoutes,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "将分享起点「${state.navCandidateImportedOrigin.name}」设为第 1 个途经点",
-                                color = DashColors.Cyan,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (state.navCandidateWaypoints.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            state.navCandidateWaypoints.forEachIndexed { wpIdx, wp ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color.White.copy(alpha = 0.05f))
-                                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clip(CircleShape)
-                                            .background(DashColors.Amber.copy(alpha = 0.24f))
-                                    ) {
-                                        Text(
-                                            "${wpIdx + 1}",
-                                            color = DashColors.Amber,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "途经：${wp.displayName(wpIdx)}",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { onRemoveCandidateWaypoint(wpIdx) },
-                                        enabled = !state.isLoadingCandidateRoutes,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "移除途经点",
-                                            tint = DashColors.TextSecondary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    if (state.isLoadingCandidateRoutes) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (state.navCandidateWaypoints.isEmpty()) {
-                                    "正在规划${state.navTravelMode.displayName}路线（最多 3 条方案）…"
-                                } else {
-                                    "正在规划含 ${state.navCandidateWaypoints.size} 个途经点的${state.navTravelMode.displayName}路线…"
-                                },
-                                color = DashColors.TextSecondary,
-                                fontSize = 12.5.sp
-                            )
-                        }
-                    } else if (state.navCandidateRoutes.isNotEmpty()) {
-                        val routes = state.navCandidateRoutes
-                        val selectedIdx = state.navSelectedCandidateIndex.coerceIn(0, routes.lastIndex)
-                        val labels = remember(routes) { NavigationRoute.assignCandidateLabels(routes) }
-
-                        if (routes[selectedIdx].usedLongDistanceFallback) {
-                            Text(
-                                "超出${state.navTravelMode.shortLabel}单次规划上限，已自动切换为不走高速远距离路线（请注意限行标志）",
-                                color = DashColors.Amber,
-                                fontSize = 11.5.sp
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
-
-                        RouteOptionsOverviewMap(
-                            routes = routes,
-                            selectedIndex = selectedIdx,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(152.dp)
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            routes.forEachIndexed { idx, route ->
-                                val isSel = idx == selectedIdx
-                                val borderColor = if (isSel) DashColors.Cyan.copy(alpha = 0.7f) else DashColors.CardBorder
-                                val bgColor = if (isSel) DashColors.Cyan.copy(alpha = 0.10f) else DashColors.BgObsidian.copy(alpha = 0.65f)
-                                val metaLine = formatRouteMetaLine(route)
-
-                                Row(
-                                    verticalAlignment = Alignment.Top,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(bgColor)
-                                        .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                                        .clickable { onSelectCandidateRoute(idx) }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .padding(top = 1.dp)
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSel) DashColors.Cyan else Color.White.copy(alpha = 0.14f))
-                                    ) {
-                                        Text(
-                                            "${idx + 1}",
-                                            color = if (isSel) Color.Black else Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(
-                                                        if (isSel) DashColors.Cyan.copy(alpha = 0.20f)
-                                                        else Color.White.copy(alpha = 0.10f)
-                                                    )
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    labels[idx],
-                                                    color = if (isSel) DashColors.Cyan else DashColors.TextSecondary,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp
-                                                )
-                                            }
-                                            Text(
-                                                formatNavDuration(route.totalDurationSeconds),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
-                                                fontFamily = FontFamily.Monospace
-                                            )
-                                            Text(
-                                                "· ${formatNavMeters(route.totalDistanceMeters)}",
-                                                color = DashColors.TextSecondary,
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace
-                                            )
-                                        }
-                                        if (metaLine.isNotEmpty()) {
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                metaLine,
-                                                color = DashColors.TextSecondary,
-                                                fontSize = 11.5.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(
-                                        if (isSel) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                        contentDescription = null,
-                                        tint = if (isSel) DashColors.Cyan else DashColors.TextSecondary.copy(alpha = 0.55f),
-                                        modifier = Modifier.padding(top = 2.dp).size(19.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                if (onConfirmCandidateRoute()) {
-                                    onDismiss()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DashColors.Cyan, contentColor = Color.Black),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (routes.size > 1) "开始导航（方案 ${selectedIdx + 1}）" else "开始导航",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
 
             // External Route Import Card (Amap Share Links + GPX/KML)
             DashCard {
@@ -1089,7 +806,7 @@ fun NavigationSheet(
 }
 
 @Composable
-private fun PoiResultRow(
+internal fun PoiResultRow(
     poi: NavigationPOI,
     enabled: Boolean,
     isRecent: Boolean,
@@ -1342,4 +1059,313 @@ private fun bestSeparatedPoint(routeIdx: Int, all: List<List<Offset>>): Offset {
         }
     }
     return bestPt
+}
+
+
+/** Reusable route-option section (shared by the legacy navigation sheet and the Navigation tab). */
+@Composable
+internal fun NavRouteOptionsSection(
+    state: DashboardUiState,
+    onDismiss: () -> Unit,
+    onTravelModeChange: (NavigationTravelMode) -> Unit = {},
+    onClearCandidateRoutes: () -> Unit = {},
+    onRemoveCandidateWaypoint: (Int) -> Unit = {},
+    onIncludeImportedOriginAsWaypoint: () -> Unit = {},
+    onSelectCandidateRoute: (Int) -> Unit = {},
+    onConfirmCandidateRoute: () -> Boolean = { false }
+) {
+    // Multi-route comparison & selection card (up to 3 options)
+    if (state.isImportingExternalRoute) {
+        DashCard {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
+                Spacer(Modifier.width(10.dp))
+                Text("正在解析外部路线链接并提取途经点…", color = DashColors.TextSecondary, fontSize = 12.5.sp)
+            }
+        }
+    }
+
+    state.navCandidateDestination?.let { dest ->
+        DashCard {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (state.navCandidateRoutes.size > 1) {
+                        "选择路线方案（共 ${state.navCandidateRoutes.size} 条）"
+                    } else {
+                        "路线方案确认"
+                    },
+                    color = DashColors.Cyan,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClearCandidateRoutes) {
+                    Text("重新选点", color = DashColors.TextSecondary, fontSize = 12.sp)
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Flag, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(dest.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dest.subtitle, color = DashColors.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Pill(state.navTravelMode.shortLabel, DashColors.Cyan)
+            }
+
+            state.navCandidateSourceLabel?.let { src ->
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Link, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (state.navCandidateWaypoints.isEmpty()) "来源：$src"
+                        else "来源：$src · 含 ${state.navCandidateWaypoints.size} 个途经点",
+                        color = DashColors.Cyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val suggested = state.navCandidateSuggestedMode
+                    if (suggested != null && suggested != state.navTravelMode) {
+                        TextButton(onClick = { onTravelModeChange(suggested) }) {
+                            Text("切至${suggested.shortLabel}", color = DashColors.Cyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (state.navCandidateUsedImportedOriginAsFallback && state.navCandidateImportedOrigin != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "暂未获取实时定位，当前按分享起点「${state.navCandidateImportedOrigin.name}」预览路线；出发获取定位后将自动纠偏。",
+                    color = DashColors.Amber,
+                    fontSize = 11.5.sp
+                )
+            }
+
+            if (state.canOfferIncludeImportedOriginAsWaypoint && state.navCandidateImportedOrigin != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onIncludeImportedOriginAsWaypoint,
+                    enabled = !state.isLoadingCandidateRoutes,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "将分享起点「${state.navCandidateImportedOrigin.name}」设为第 1 个途经点",
+                        color = DashColors.Cyan,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (state.navCandidateWaypoints.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    state.navCandidateWaypoints.forEachIndexed { wpIdx, wp ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(DashColors.Amber.copy(alpha = 0.24f))
+                            ) {
+                                Text(
+                                    "${wpIdx + 1}",
+                                    color = DashColors.Amber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "途经：${wp.displayName(wpIdx)}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { onRemoveCandidateWaypoint(wpIdx) },
+                                enabled = !state.isLoadingCandidateRoutes,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "移除途经点",
+                                    tint = DashColors.TextSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (state.isLoadingCandidateRoutes) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (state.navCandidateWaypoints.isEmpty()) {
+                            "正在规划${state.navTravelMode.displayName}路线（最多 3 条方案）…"
+                        } else {
+                            "正在规划含 ${state.navCandidateWaypoints.size} 个途经点的${state.navTravelMode.displayName}路线…"
+                        },
+                        color = DashColors.TextSecondary,
+                        fontSize = 12.5.sp
+                    )
+                }
+            } else if (state.navCandidateRoutes.isNotEmpty()) {
+                val routes = state.navCandidateRoutes
+                val selectedIdx = state.navSelectedCandidateIndex.coerceIn(0, routes.lastIndex)
+                val labels = remember(routes) { NavigationRoute.assignCandidateLabels(routes) }
+
+                if (routes[selectedIdx].usedLongDistanceFallback) {
+                    Text(
+                        "超出${state.navTravelMode.shortLabel}单次规划上限，已自动切换为不走高速远距离路线（请注意限行标志）",
+                        color = DashColors.Amber,
+                        fontSize = 11.5.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                RouteOptionsOverviewMap(
+                    routes = routes,
+                    selectedIndex = selectedIdx,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(152.dp)
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    routes.forEachIndexed { idx, route ->
+                        val isSel = idx == selectedIdx
+                        val borderColor = if (isSel) DashColors.Cyan.copy(alpha = 0.7f) else DashColors.CardBorder
+                        val bgColor = if (isSel) DashColors.Cyan.copy(alpha = 0.10f) else DashColors.BgObsidian.copy(alpha = 0.65f)
+                        val metaLine = formatRouteMetaLine(route)
+
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                                .clickable { onSelectCandidateRoute(idx) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSel) DashColors.Cyan else Color.White.copy(alpha = 0.14f))
+                            ) {
+                                Text(
+                                    "${idx + 1}",
+                                    color = if (isSel) Color.Black else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(
+                                                if (isSel) DashColors.Cyan.copy(alpha = 0.20f)
+                                                else Color.White.copy(alpha = 0.10f)
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            labels[idx],
+                                            color = if (isSel) DashColors.Cyan else DashColors.TextSecondary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Text(
+                                        formatNavDuration(route.totalDurationSeconds),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        "· ${formatNavMeters(route.totalDistanceMeters)}",
+                                        color = DashColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                if (metaLine.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        metaLine,
+                                        color = DashColors.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                if (isSel) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (isSel) DashColors.Cyan else DashColors.TextSecondary.copy(alpha = 0.55f),
+                                modifier = Modifier.padding(top = 2.dp).size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Button(
+                    onClick = {
+                        if (onConfirmCandidateRoute()) {
+                            onDismiss()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DashColors.Cyan, contentColor = Color.Black),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (routes.size > 1) "开始导航（方案 ${selectedIdx + 1}）" else "开始导航",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
 }

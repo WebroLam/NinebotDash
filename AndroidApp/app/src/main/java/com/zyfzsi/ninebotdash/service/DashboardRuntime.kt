@@ -284,6 +284,9 @@ data class DashboardUiState(
     val navHudState: NavigationHUDState = NavigationHUDState(),
     val navSearchResults: List<NavigationPOI> = emptyList(),
     val navRecentDestinations: List<NavigationPOI> = emptyList(),
+    val navHomePlace: NavigationPOI? = null,
+    val navWorkPlace: NavigationPOI? = null,
+    val navFavoritePlaces: List<NavigationPOI> = emptyList(),
     val navCandidateDestination: NavigationPOI? = null,
     val navCandidateWaypoints: List<NavigationWaypoint> = emptyList(),
     val navCandidateSourceLabel: String? = null,
@@ -383,6 +386,11 @@ data class DashboardUiState(
 class DashboardRuntime private constructor(private val appContext: Context) {
 
     companion object {
+        private const val PREF_KEY_HOME = "nd_nav_home_poi"
+        private const val PREF_KEY_WORK = "nd_nav_work_poi"
+        private const val PREF_KEY_FAVORITES = "nd_nav_favorite_pois"
+        private const val MAX_FAVORITE_PLACES = 12
+
         @Volatile
         private var instance: DashboardRuntime? = null
 
@@ -5681,10 +5689,84 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             it.copy(
                 amapKeyConfigured = savedKey.isNotEmpty(),
                 amapKeyMasked = AmapKeyRedactor.mask(savedKey),
-                navRecentDestinations = recents
+                navRecentDestinations = recents,
+                navHomePlace = loadQuickPlace(PREF_KEY_HOME),
+                navWorkPlace = loadQuickPlace(PREF_KEY_WORK),
+                navFavoritePlaces = loadFavoritePlaces()
             )
         }
     }
+
+    // MARK: - Quick Navigation Places (Home / Work / Favorites)
+
+    fun setNavHomePlace(poi: NavigationPOI?) {
+        val sanitized = poi?.copy(distanceMeters = null)
+        if (sanitized == null) prefs.edit().remove(PREF_KEY_HOME).apply()
+        else prefs.edit().putString(PREF_KEY_HOME, poiToJson(sanitized).toString()).apply()
+        _uiState.update { it.copy(navHomePlace = sanitized) }
+    }
+
+    fun setNavWorkPlace(poi: NavigationPOI?) {
+        val sanitized = poi?.copy(distanceMeters = null)
+        if (sanitized == null) prefs.edit().remove(PREF_KEY_WORK).apply()
+        else prefs.edit().putString(PREF_KEY_WORK, poiToJson(sanitized).toString()).apply()
+        _uiState.update { it.copy(navWorkPlace = sanitized) }
+    }
+
+    fun addNavFavoritePlace(poi: NavigationPOI) {
+        val sanitized = poi.copy(distanceMeters = null)
+        val targetKey = recentDedupKey(sanitized)
+        val existing = _uiState.value.navFavoritePlaces
+        if (existing.any { recentDedupKey(it) == targetKey }) return
+        val next = (listOf(sanitized) + existing).take(MAX_FAVORITE_PLACES)
+        saveFavoritePlaces(next)
+        _uiState.update { it.copy(navFavoritePlaces = next) }
+    }
+
+    fun removeNavFavoritePlace(poiId: String) {
+        val next = _uiState.value.navFavoritePlaces.filter { it.id != poiId }
+        saveFavoritePlaces(next)
+        _uiState.update { it.copy(navFavoritePlaces = next) }
+    }
+
+    private fun saveFavoritePlaces(list: List<NavigationPOI>) {
+        val arr = JSONArray()
+        for (p in list) arr.put(poiToJson(p))
+        prefs.edit().putString(PREF_KEY_FAVORITES, arr.toString()).apply()
+    }
+
+    private fun loadQuickPlace(key: String): NavigationPOI? {
+        val raw = prefs.getString(key, null) ?: return null
+        return runCatching { poiFromJson(JSONObject(raw)) }.getOrNull()
+    }
+
+    private fun loadFavoritePlaces(): List<NavigationPOI> {
+        val raw = prefs.getString(PREF_KEY_FAVORITES, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<NavigationPOI>(arr.length())
+            for (i in 0 until arr.length()) list.add(poiFromJson(arr.getJSONObject(i)))
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    private fun poiToJson(p: NavigationPOI): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("name", p.name)
+        put("address", p.address)
+        put("district", p.district)
+        put("lat", p.coordinate.latitude)
+        put("lng", p.coordinate.longitude)
+    }
+
+    private fun poiFromJson(o: JSONObject): NavigationPOI = NavigationPOI(
+        id = o.optString("id"),
+        name = o.optString("name"),
+        address = o.optString("address"),
+        district = o.optString("district"),
+        coordinate = NavigationGeoPoint(o.getDouble("lat"), o.getDouble("lng")),
+        distanceMeters = null
+    )
 
     fun setNavTravelMode(mode: NavigationTravelMode) {
         val prevMode = _uiState.value.navTravelMode
