@@ -4,11 +4,6 @@
 
 package com.zyfzsi.ninebotdash.ui
 
-import android.content.ClipboardManager
-import android.content.Context
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
@@ -64,10 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,7 +74,6 @@ import com.zyfzsi.ninebotdash.core.navigation.VoiceAnnounceDensity
 import com.zyfzsi.ninebotdash.service.DashboardRuntime
 import com.zyfzsi.ninebotdash.service.DashboardUiState
 import kotlinx.coroutines.delay
-import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -109,62 +97,20 @@ fun NavigationTabPage(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val haptic = LocalHapticFeedback.current
 
-    var searchMode by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var lastSubmittedQuery by remember { mutableStateOf("") }
     var lastSuggestedQuery by remember { mutableStateOf("") }
     var pickerTarget by remember { mutableStateOf<QuickPlaceTarget?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
-    var importLinkInput by remember { mutableStateOf("") }
-    var localImportError by remember { mutableStateOf<String?>(null) }
     var keyDraft by remember { mutableStateOf("") }
     var showKeyPlain by remember { mutableStateOf(false) }
     var expandKeySection by remember { mutableStateOf(!state.amapKeyConfigured) }
 
-    val routeFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        localImportError = null
-        val fileName = runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx) else null
-                } else null
-            }
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "route.gpx"
-        val maxBytes = ExternalRouteImporter.MAX_IMPORT_FILE_BYTES
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    total += n
-                    if (total > maxBytes) return@runCatching ByteArray(maxBytes + 1)
-                    out.write(buf, 0, n)
-                }
-                out.toByteArray()
-            }
-        }.getOrNull()
-        if (bytes == null) localImportError = "无法读取所选路线文件，重试一次"
-        else {
-            onRequestLocationPermissions()
-            runtime.importExternalRouteFile(bytes, fileName)
-        }
-    }
-
     // Search debounce — mirrors NavigationSheet.kt so both entries share one code path.
-    LaunchedEffect(searchMode, searchQuery, state.amapKeyConfigured) {
-        if (!searchMode) return@LaunchedEffect
+    LaunchedEffect(searchQuery, state.amapKeyConfigured) {
         val cleaned = searchQuery.trim()
         if (cleaned.isEmpty()) {
             lastSubmittedQuery = ""
@@ -228,170 +174,100 @@ fun NavigationTabPage(
             }
         }
 
-        // ---- search pill / search mode ----
-        if (!searchMode) {
-            Surface(
-                color = DashColors.CardSurface,
-                shape = DashShapes.Pill,
-                border = BorderStroke(1.dp, DashColors.CardBorder),
-                modifier = Modifier.fillMaxWidth().clip(DashShapes.Pill).clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    searchMode = true
-                }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = DashColors.TextSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "搜索目的地、街道或粘贴高德链接",
-                        color = DashColors.TextTertiary,
-                        fontSize = 13.5.sp,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { q ->
-                        searchQuery = q
-                        if (q.trim().isNotEmpty() && state.navCandidateDestination != null) {
-                            runtime.clearNavigationCandidates()
-                        }
-                        if (q.trim().isNotEmpty() && state.navErrorMessage != null) {
-                            runtime.clearNavigationMessages()
-                        }
-                    },
-                    singleLine = true,
-                    placeholder = { Text("搜索目的地、街道或粘贴高德链接") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = DashColors.Cyan) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = {
-                                searchQuery = ""
-                                lastSubmittedQuery = ""
-                                runtime.cancelNavigationSearch(clearResults = true)
-                            }) { Icon(Icons.Default.Close, contentDescription = "清除", tint = DashColors.TextSecondary) }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        val q = searchQuery.trim()
-                        if (q.isNotEmpty()) {
-                            if (ExternalRouteImporter.looksLikeExternalRouteLink(q)) {
-                                runtime.importExternalRouteText(q, openSheet = false)
-                            } else if (state.amapKeyConfigured) {
-                                lastSubmittedQuery = q
-                                runtime.clearNavigationCandidates()
-                                runtime.searchNavigationPlaces(q)
-                            }
-                        }
-                        focusManager.clearFocus()
-                    }),
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = {
-                    focusManager.clearFocus()
-                    searchMode = false
-                    searchQuery = ""
-                    lastSubmittedQuery = ""
-                    runtime.cancelNavigationSearch(clearResults = true)
-                }) {
-                    Text("取消", color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                }
-            }
-            if (!state.amapKeyConfigured && searchQuery.trim().length >= 2) {
-                Text("请先在下方配置高德地图 Key，才能搜索地点并规划路线", color = DashColors.Amber, fontSize = 12.sp)
-            }
-            if (state.isSearchingNavPoi) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
-                    Spacer(Modifier.width(8.dp))
-                    Text("正在搜索…", color = DashColors.TextSecondary, fontSize = 12.5.sp)
-                }
-            }
-            state.navErrorMessage?.let { err -> Text(err, color = DashColors.Red, fontSize = 12.5.sp) }
-            state.navInfoMessage?.let { info -> Text(info, color = DashColors.Green, fontSize = 12.5.sp) }
+        // ---- travel mode segmented control (no title text, above search) ----
+        ChipRow(
+            options = listOf(
+                NavigationTravelMode.ELECTROBIKE to "电动车",
+                NavigationTravelMode.BICYCLING to "自行车",
+                NavigationTravelMode.MOTORCYCLE to "摩托车"
+            ),
+            selected = state.navTravelMode,
+            onSelect = { runtime.setNavTravelMode(it) }
+        )
 
-            if (state.navSearchResults.isNotEmpty() && state.navCandidateDestination == null) {
-                DashCard {
-                    Text(
-                        "搜索结果（点击查看路线方案）",
-                        color = DashColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    state.navSearchResults.forEachIndexed { idx, poi ->
-                        if (idx > 0) HorizontalDividerLine()
-                        PoiResultRow(
-                            poi = poi,
-                            enabled = !state.isPlanningNavRoute && !state.isLoadingCandidateRoutes,
-                            isRecent = false,
-                            onClick = {
-                                focusManager.clearFocus()
-                                onRequestLocationPermissions()
-                                runtime.previewNavigationRoutes(poi)
-                            }
-                        )
+        // ---- inline destination search (type directly, no second page) ----
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { q ->
+                searchQuery = q
+                if (q.trim().isNotEmpty() && state.navCandidateDestination != null) {
+                    runtime.clearNavigationCandidates()
+                }
+                if (q.trim().isNotEmpty() && state.navErrorMessage != null) {
+                    runtime.clearNavigationMessages()
+                }
+            },
+            singleLine = true,
+            placeholder = { Text("搜索目的地、街道或粘贴高德链接") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = DashColors.Cyan) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = {
+                        searchQuery = ""
+                        lastSubmittedQuery = ""
+                        runtime.cancelNavigationSearch(clearResults = true)
+                    }) { Icon(Icons.Default.Close, contentDescription = "清除", tint = DashColors.TextSecondary) }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                val q = searchQuery.trim()
+                if (q.isNotEmpty()) {
+                    if (ExternalRouteImporter.looksLikeExternalRouteLink(q)) {
+                        onRequestLocationPermissions()
+                        runtime.importExternalRouteText(q, openSheet = false)
+                    } else if (state.amapKeyConfigured) {
+                        lastSubmittedQuery = q
+                        runtime.clearNavigationCandidates()
+                        runtime.searchNavigationPlaces(q)
                     }
                 }
-            } else if (state.navRecentDestinations.isNotEmpty() && searchQuery.isBlank() && state.navCandidateDestination == null) {
-                DashCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("最近目的地", color = DashColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { runtime.clearRecentNavDestinations() }) {
-                            Text("清空", color = DashColors.TextTertiary, fontSize = 11.5.sp)
-                        }
-                    }
-                    state.navRecentDestinations.forEachIndexed { idx, poi ->
-                        if (idx > 0) HorizontalDividerLine()
-                        PoiResultRow(
-                            poi = poi,
-                            enabled = state.amapKeyConfigured && !state.isPlanningNavRoute && !state.isLoadingCandidateRoutes,
-                            isRecent = true,
-                            onClick = {
-                                focusManager.clearFocus()
-                                onRequestLocationPermissions()
-                                runtime.previewNavigationRoutes(poi)
-                            }
-                        )
-                    }
-                }
-            } else if (searchQuery.trim().length >= 2 &&
-                (lastSubmittedQuery == searchQuery.trim() || lastSuggestedQuery == searchQuery.trim()) &&
-                !state.isSearchingNavPoi && state.navCandidateDestination == null && !state.isImportingExternalRoute
-            ) {
-                EmptySearchCard(
-                    onImportLink = {
-                        val link = searchQuery.trim()
-                        if (ExternalRouteImporter.looksLikeExternalRouteLink(link)) {
-                            runtime.importExternalRouteText(link, openSheet = false)
-                        } else {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                            if (pasted.isNotEmpty() && ExternalRouteImporter.looksLikeExternalRouteLink(pasted)) {
-                                runtime.importExternalRouteText(pasted, openSheet = false)
-                            } else {
-                                localImportError = "剪贴板里没有可用的高德路线链接"
-                            }
-                        }
-                    },
-                    onPickQuick = { pickerTarget = QuickPlaceTarget.FAVORITE }
-                )
-                localImportError?.let { Text(it, color = DashColors.Amber, fontSize = 12.sp) }
+                focusManager.clearFocus()
+            }),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (!state.amapKeyConfigured && searchQuery.trim().length >= 2) {
+            Text("请先在下方配置高德地图 Key，才能搜索地点并规划路线", color = DashColors.Amber, fontSize = 12.sp)
+        }
+        if (state.isSearchingNavPoi) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = DashColors.Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("正在搜索…", color = DashColors.TextSecondary, fontSize = 12.5.sp)
             }
         }
+        state.navErrorMessage?.let { err -> Text(err, color = DashColors.Red, fontSize = 12.5.sp) }
+        state.navInfoMessage?.let { info -> Text(info, color = DashColors.Green, fontSize = 12.5.sp) }
 
-        if (!searchMode) {
-            state.navErrorMessage?.let { err -> Text(err, color = DashColors.Red, fontSize = 12.5.sp) }
-            state.navInfoMessage?.let { info -> Text(info, color = DashColors.Green, fontSize = 12.5.sp) }
+        if (state.navSearchResults.isNotEmpty() && state.navCandidateDestination == null) {
+            DashCard {
+                Text(
+                    "搜索结果（点击查看路线方案）",
+                    color = DashColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                state.navSearchResults.forEachIndexed { idx, poi ->
+                    if (idx > 0) HorizontalDividerLine()
+                    PoiResultRow(
+                        poi = poi,
+                        enabled = !state.isPlanningNavRoute && !state.isLoadingCandidateRoutes,
+                        isRecent = false,
+                        onClick = {
+                            focusManager.clearFocus()
+                            onRequestLocationPermissions()
+                            runtime.previewNavigationRoutes(poi)
+                        }
+                    )
+                }
+            }
+        } else if (searchQuery.trim().length >= 2 &&
+            (lastSubmittedQuery == searchQuery.trim() || lastSuggestedQuery == searchQuery.trim()) &&
+            !state.isSearchingNavPoi && state.navCandidateDestination == null && !state.isImportingExternalRoute
+        ) {
+            EmptySearchCard(onPickQuick = { pickerTarget = QuickPlaceTarget.FAVORITE })
         }
 
         // ---- candidate routes (shared section) ----
@@ -411,7 +287,6 @@ fun NavigationTabPage(
                     val confirmed = runtime.confirmCandidateRouteSelection(autoSwitchTheme = true)
                     if (confirmed) {
                         focusManager.clearFocus()
-                        searchMode = false
                         searchQuery = ""
                         lastSubmittedQuery = ""
                         lastSuggestedQuery = ""
@@ -482,7 +357,7 @@ fun NavigationTabPage(
         }
 
         // ---- recent destinations ----
-        if (!searchMode && state.navRecentDestinations.isNotEmpty() && state.navCandidateDestination == null) {
+        if (state.navRecentDestinations.isNotEmpty() && searchQuery.isBlank() && state.navCandidateDestination == null) {
             DashCard {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text("最近目的地", color = DashColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -505,115 +380,15 @@ fun NavigationTabPage(
             }
         }
 
-        // ---- import route ----
-        DashCard {
-            Text("导入已有路线", color = DashColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = importLinkInput,
-                onValueChange = { importLinkInput = it; localImportError = null },
-                label = { Text("粘贴高德分享链接（如 surl.amap.com/…）") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Link, contentDescription = null, tint = DashColors.Cyan) },
-                trailingIcon = {
-                    if (importLinkInput.isNotEmpty()) {
-                        IconButton(onClick = { importLinkInput = ""; localImportError = null }) {
-                            Icon(Icons.Default.Close, contentDescription = "清除", tint = DashColors.TextSecondary)
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    val text = importLinkInput.trim()
-                    if (text.isEmpty()) localImportError = "请先粘贴高德路线链接或选择 GPX / KML 文件"
-                    else {
-                        onRequestLocationPermissions()
-                        runtime.importExternalRouteText(text)
-                    }
-                }),
-                modifier = Modifier.fillMaxWidth()
+        // ---- quick toggles (travel mode moved above the search box) ----
+        QuickToggleRow(
+            options = listOf(
+                QuickToggle("语音播报", state.navVoiceEnabled) { runtime.setNavVoiceEnabled(it) },
+                QuickToggle("简易大箭头", state.navSimpleModeEnabled) { runtime.setNavSimpleModeEnabled(it) },
+                QuickToggle("北向朝上", state.navNorthUp) { runtime.setNavNorthUpEnabled(it) }
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = {
-                        val typed = importLinkInput.trim()
-                        if (typed.isNotEmpty()) {
-                            onRequestLocationPermissions()
-                            runtime.importExternalRouteText(typed)
-                            return@Button
-                        }
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                        if (pasted.isEmpty()) {
-                            localImportError = "剪贴板为空，请先复制高德路线链接"
-                        } else {
-                            importLinkInput = pasted
-                            onRequestLocationPermissions()
-                            runtime.importExternalRouteText(pasted)
-                        }
-                    },
-                    enabled = !state.isImportingExternalRoute && !state.isLoadingCandidateRoutes,
-                    colors = ButtonDefaults.buttonColors(containerColor = DashColors.Cyan, contentColor = DashColors.OnCyan),
-                    modifier = Modifier.weight(1.25f)
-                ) {
-                    if (state.isImportingExternalRoute) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = DashColors.OnCyan)
-                    } else {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
-                    }
-                    Spacer(Modifier.width(5.dp))
-                    Text(if (importLinkInput.trim().isEmpty()) "粘贴剪贴板导入" else "解析链接导入", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = {
-                        routeFileLauncher.launch(
-                            arrayOf(
-                                "application/gpx+xml",
-                                "application/vnd.google-earth.kml+xml",
-                                "application/xml",
-                                "text/xml",
-                                "application/octet-stream",
-                                "*/*"
-                            )
-                        )
-                    },
-                    enabled = !state.isImportingExternalRoute && !state.isLoadingCandidateRoutes,
-                    modifier = Modifier.weight(0.95f)
-                ) {
-                    Icon(Icons.Default.Description, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("GPX / KML", color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                }
-            }
-            localImportError?.let { err ->
-                Spacer(Modifier.height(6.dp))
-                Text(err, color = DashColors.Red, fontSize = 12.sp)
-            }
-        }
+        )
 
-        // ---- travel mode plus quick toggles ----
-        DashCard {
-            Text("出行方式", color = DashColors.TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            ChipRow(
-                options = listOf(
-                    NavigationTravelMode.ELECTROBIKE to "电动车",
-                    NavigationTravelMode.BICYCLING to "自行车",
-                    NavigationTravelMode.MOTORCYCLE to "摩托车"
-                ),
-                selected = state.navTravelMode,
-                onSelect = { runtime.setNavTravelMode(it) }
-            )
-            Spacer(Modifier.height(10.dp))
-            QuickToggleRow(
-                options = listOf(
-                    QuickToggle("语音播报", state.navVoiceEnabled) { runtime.setNavVoiceEnabled(it) },
-                    QuickToggle("简易大箭头", state.navSimpleModeEnabled) { runtime.setNavSimpleModeEnabled(it) },
-                    QuickToggle("北向朝上", state.navNorthUp) { runtime.setNavNorthUpEnabled(it) }
-                )
-            )
-        }
 
         // ---- tail: quick places settings ----
         SectionHeader("快捷地点与收藏")
@@ -868,7 +643,6 @@ fun NavigationTabPage(
             onDismiss = {
                 runtime.cancelNavigationSearch(clearResults = false)
                 pickerTarget = null
-                localImportError = null
             },
             onPick = { poi ->
                 val sanitized = poi.copy(distanceMeters = null)
@@ -1020,7 +794,7 @@ private fun HorizontalDividerLine() {
 }
 
 @Composable
-private fun EmptySearchCard(onImportLink: () -> Unit, onPickQuick: () -> Unit) {
+private fun EmptySearchCard(onPickQuick: () -> Unit) {
     DashCard {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -1035,18 +809,8 @@ private fun EmptySearchCard(onImportLink: () -> Unit, onPickQuick: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text("未找到相关地点", color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.height(4.dp))
-            Text(
-                "试试更短的关键词，或直接粘贴高德链接导入路线",
-                color = DashColors.TextTertiary,
-                fontSize = 11.5.sp
-            )
+            Text("试试更短的关键词", color = DashColors.TextTertiary, fontSize = 11.5.sp)
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = onImportLink, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.ContentPaste, contentDescription = null, tint = DashColors.Cyan, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("粘贴高德链接导入路线", color = DashColors.Cyan, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(6.dp))
             OutlinedButton(onClick = onPickQuick, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Star, contentDescription = null, tint = DashColors.Amber, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))

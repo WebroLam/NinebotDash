@@ -165,7 +165,7 @@ fun MainScreen(
     val context = LocalContext.current
     val state by runtime.uiState.collectAsState()
 
-    var primaryTab by rememberSaveable { mutableStateOf(MainPrimaryTab.DASHBOARD) }
+    var primaryTab by rememberSaveable { mutableStateOf(MainPrimaryTab.NAVIGATE) }
     var showSettings by remember { mutableStateOf(false) }
     var showBleSettings by remember { mutableStateOf(false) }
     var openBlePairingDirectly by remember { mutableStateOf(false) }
@@ -244,7 +244,7 @@ fun MainScreen(
             )
         },
         bottomBar = {
-            if (primaryTab == MainPrimaryTab.DASHBOARD) {
+            if (primaryTab == MainPrimaryTab.DASHBOARD || primaryTab == MainPrimaryTab.NAVIGATE) {
                 StreamActionBar(state = state, onToggleStream = onToggleStream)
             }
         }
