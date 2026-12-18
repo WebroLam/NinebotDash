@@ -1,46 +1,100 @@
-name: Android CI
+name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build:
-
+  build-apk:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Set up JDK 21
-      uses: actions/setup-java@v4
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-        cache: gradle
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
 
-    - name: Set up Python 3
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.x'
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
 
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x AndroidApp/gradlew
+      - name: Verify Cross-Platform Theme & What's New Sync
+        run: |
+          python3 Tools/sync_themes.py --check
+          python3 Tools/sync_whats_new.py --check
 
-    - name: Build Debug APK
-      run: |
-        cd AndroidApp
-        ./gradlew assembleDebug
+      - name: Configure Android Signing (fallback to debug)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            mkdir -p AndroidApp/keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > AndroidApp/keystore/ninebotdash-release.jks
+            printf 'storeFile=keystore/ninebotdash-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "${ANDROID_KEYSTORE_PASSWORD}" "${ANDROID_KEY_ALIAS}" "${ANDROID_KEY_PASSWORD}" > AndroidApp/keystore.properties
+          else
+            echo "No keystore secret set; release build will use debug signing fallback."
+          fi
 
-    - name: Upload APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: ninebot-dash-debug-apk
-        path: AndroidApp/app/build/outputs/apk/debug/*.apk
-        if-no-files-found: error
+      - name: Run Android Unit Tests & Build Release APK
+        run: |
+          cd AndroidApp
+          chmod +x gradlew
+          ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+      - name: Locate APK & Package with SHA-256
+        id: package_apk
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' AndroidApp/app/build.gradle.kts | head -n 1)
+          BUILD=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' AndroidApp/app/build.gradle.kts | head -n 1)
+          APK_NAME="NinebotDash-Android-${VERSION}-build${BUILD}-release.apk"
+          mkdir -p dist-apk
+
+          APK_PATH=""
+          for candidate in \
+            AndroidApp/app/build/outputs/apk/release/app-release.apk \
+            AndroidApp/app/build/outputs/apk/release/app-release-unsigned.apk; do
+            if [[ -f "$candidate" ]]; then
+              APK_PATH="$candidate"
+              break
+            fi
+          done
+
+          if [[ -z "$APK_PATH" ]]; then
+            echo "::error::No APK found under AndroidApp/app/build/outputs/apk/release/"
+            find AndroidApp/app/build/outputs -name "*.apk" || true
+            exit 1
+          fi
+
+          echo "Using APK: $APK_PATH"
+          cp "$APK_PATH" "dist-apk/${APK_NAME}"
+          (cd dist-apk && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          ls -lh dist-apk/
+          cat "dist-apk/${APK_NAME}.sha256"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NinebotDash-android-apk
+          path: |
+            dist-apk/NinebotDash-Android-*-release.apk
+            dist-apk/NinebotDash-Android-*-release.apk.sha256
+          if-no-files-found: error
